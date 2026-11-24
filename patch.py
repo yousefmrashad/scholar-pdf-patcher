@@ -9,7 +9,7 @@ from pathlib import Path
 
 # CSS styles to inline in reader.html for the IndexedDB and Library interface
 LIBRARY_CSS = """  body.drop-mode {
-    background-color: #202124;
+    background-color: #222222;
     margin: 0;
     padding: 0;
     display: flex;
@@ -96,7 +96,7 @@ LIBRARY_CSS = """  body.drop-mode {
     height: 100vh;
     width: 100vw;
     overflow: hidden;
-    background-color: #202124;
+    background-color: #222222;
   }
   .gsr-root-wrap {
     flex: 1;
@@ -110,7 +110,7 @@ LIBRARY_CSS = """  body.drop-mode {
     min-width: 280px;
     max-width: 280px;
     height: 100%;
-    background-color: #202124;
+    background-color: #222222;
     border-right: 1px solid #3c4043;
     display: flex;
     flex-direction: column;
@@ -129,22 +129,26 @@ LIBRARY_CSS = """  body.drop-mode {
   }
 
   .sidebar-header {
-    padding: 16px;
+    height: 56px; /* match .gsr-toolbar (--toolbar-height: 56px) */
+    box-sizing: border-box;
+    padding: 0 16px;
     display: flex;
     justify-content: space-between;
     align-items: center;
     border-bottom: 1px solid #3c4043;
+    flex-shrink: 0;
   }
   .sidebar-header h3 {
     margin: 0;
-    font-size: 16px;
-    font-weight: 500;
-    color: #f1f3f4;
+    font-family: Arial, sans-serif; /* match .gsr-tb-title */
+    font-size: 15px;
+    font-weight: 400;
+    color: #ffffff;
   }
   .add-paper-btn {
     background: none;
     border: none;
-    color: #8ab4f8;
+    color: #76a7fa;
     font-size: 24px;
     cursor: pointer;
     padding: 0 4px;
@@ -288,7 +292,7 @@ LIBRARY_CSS = """  body.drop-mode {
   /* Dropdown menu for Add Paper */
   .add-paper-dropdown {
     position: absolute;
-    background-color: #2d2e30;
+    background-color: #222222;
     border: 1px solid #3c4043;
     border-radius: 4px;
     box-shadow: 0 4px 12px rgba(0,0,0,0.5);
@@ -361,12 +365,12 @@ LIBRARY_CSS = """  body.drop-mode {
     display: flex;
     justify-content: center;
     align-items: center;
-    background-color: #202124;
+    background-color: #222222;
   }
   .drop-container.placeholder-drop {
     box-shadow: none;
     border-color: #3c4043;
-    background-color: #202124;
+    background-color: #222222;
   }
   .drop-container.placeholder-drop:hover, .drop-container.placeholder-drop.dragover {
     border-color: #8ab4f8;
@@ -564,8 +568,10 @@ def patch_background_js(bg_js_path: Path):
 
     # 2. Add chrome-extension / moz-extension initiator startsWith support in headers interceptor
     # Search for: (a.initiator||"").startsWith("chrome-extension://")
+    # NOTE: the pattern must consume the leading "(" of the grouping paren;
+    # otherwise the replacement's own "(" leaves an extra unclosed paren.
     content, count = re.subn(
-        r'([a-zA-Z0-9_$]+)\.initiator\s*\|\|\s*["\']["\']\s*\)\s*\.startsWith\(\s*["\']chrome-extension://["\']\s*\)',
+        r'\(\s*([a-zA-Z0-9_$]+)\.initiator\s*\|\|\s*["\']["\']\s*\)\s*\.startsWith\(\s*["\']chrome-extension://["\']\s*\)',
         r'(\1.initiator||"").startsWith("chrome-extension://")||(\1.initiator||"").startsWith("moz-extension://")',
         content
     )
@@ -734,7 +740,9 @@ def patch_background_js(bg_js_path: Path):
     # 12. Bypass history recovering script injection (Fc)
     # matches function Fc(a,b,c,d){...} and returns historyscript-compiled.js execution
     # prepends: if(typeof browser!=="undefined")return Promise.resolve(!1);
-    fc_pattern = r'function\s+([a-zA-Z0-9_$]+)\s*\(\s*([a-zA-Z0-9_$]+)\s*,\s*([a-zA-Z0-9_$]+)\s*,\s*([a-zA-Z0-9_$]+)\s*,\s*([a-zA-Z0-9_$]+)\s*\)\s*\{\s*(?=[\s\S]*?historyscript-compiled\.js)'
+    # NOTE: 4 args (not 5); lookahead must be bounded so it cannot span into
+    # unrelated functions (e.g. the sync_highlights URL builder).
+    fc_pattern = r'function\s+([a-zA-Z0-9_$]+)\s*\(\s*([a-zA-Z0-9_$]+)\s*,\s*([a-zA-Z0-9_$]+)\s*,\s*([a-zA-Z0-9_$]+)\s*,\s*([a-zA-Z0-9_$]+)\s*\)\s*\{\s*(?=[\s\S]{0,800}?historyscript-compiled\.js)'
     match_fc = re.search(fc_pattern, content)
     if match_fc:
         func_name = match_fc.group(1)
@@ -751,7 +759,7 @@ def patch_background_js(bg_js_path: Path):
     # 13. Bypass reload script injection (Gc)
     # matches async function Gc(a){...} reloading tab via executeScript with reloadscript-compiled.js
     # prepends: if(typeof browser!=="undefined")return Promise.resolve();
-    gc_pattern = r'async\s+function\s+([a-zA-Z0-9_$]+)\s*\(\s*([a-zA-Z0-9_$]+)\s*\)\s*\{\s*(?=[\s\S]*?reloadscript-compiled\.js)'
+    gc_pattern = r'async\s+function\s+([a-zA-Z0-9_$]+)\s*\(\s*([a-zA-Z0-9_$]+)\s*\)\s*\{\s*(?=[\s\S]{0,800}?reloadscript-compiled\.js)'
     match_gc = re.search(gc_pattern, content)
     if match_gc:
         func_name = match_gc.group(1)
@@ -765,7 +773,8 @@ def patch_background_js(bg_js_path: Path):
     # 14. Bypass window dimension check script injection (Hc)
     # matches function Hc(a,b,c,d){... return executeScript window.innerWidth...}
     # replaces with tab.width lookup on Firefox
-    hc_pattern = r'function\s+([a-zA-Z0-9_$]+)\s*\(\s*([a-zA-Z0-9_$]+)\s*,\s*([a-zA-Z0-9_$]+)\s*,\s*([a-zA-Z0-9_$]+)\s*,\s*([a-zA-Z0-9_$]+)\s*\)\s*\{\s*(?=[\s\S]*?window\.innerWidth)'
+    # NOTE: 4 args (not 5); bounded lookahead so it cannot span functions.
+    hc_pattern = r'function\s+([a-zA-Z0-9_$]+)\s*\(\s*([a-zA-Z0-9_$]+)\s*,\s*([a-zA-Z0-9_$]+)\s*,\s*([a-zA-Z0-9_$]+)\s*,\s*([a-zA-Z0-9_$]+)\s*\)\s*\{\s*(?=[\s\S]{0,800}?window\.innerWidth)'
     match_hc = re.search(hc_pattern, content)
     if match_hc:
         func_name = match_hc.group(1)
@@ -788,50 +797,41 @@ def patch_background_js(bg_js_path: Path):
         func_name = match_ic.group(1)
         arg_name = match_ic.group(2)
         regex_var = match_ic.group(3)
-        target_body = f'function {func_name}({arg_name}){{'
-        replacement_body = f'function {func_name}({arg_name}){{if(typeof browser!=="undefined"){{try{{const stored={y_func_name}({arg_name},0);if(stored&&stored.hb&&stored.hb.referrer){{return Promise.resolve({regex_var}.test((new URL(stored.hb.referrer)).host))}}}}catch(e){{}}return Promise.resolve(!1)}}'
-        content = content.replace(target_body, replacement_body, 1)
+        # Insert the Firefox guard right after the function header, keeping the
+        # original chrome.scripting return as the Chromium fallback. (A plain
+        # string replace of "function Ic(a){" fails on deminified output, whose
+        # header is "function Ic(a) {" with a space.)
+        guard = f'if(typeof browser!=="undefined"){{try{{const stored={y_func_name}({arg_name},0);if(stored&&stored.hb&&stored.hb.referrer){{return Promise.resolve({regex_var}.test((new URL(stored.hb.referrer)).host))}}}}catch(e){{}}return Promise.resolve(!1)}}'
+        content = re.sub(
+            r'(function\s+' + re.escape(func_name) + r'\s*\(\s*' + re.escape(arg_name) + r'\s*\)\s*\{)',
+            r'\1' + guard,
+            content,
+            count=1,
+        )
         print("    - referrer lookup script execution (Ic) replaced with tab navigator background history cache.")
     else:
         print("    - WARNING: Could not find Ic referrer check function to patch.")
 
-    # 16. Patch chrome.runtime.onConnect listener to bypass yc parent frame lookup if reader loaded directly
-    # matches the case "getUrl": yc(b.tab.id, b.frameId).then(...) block
+    # 16. Patch chrome.runtime.onConnect listener to bypass the parent frame lookup if reader loaded directly
+    # matches the case "getUrl": <lookup>(sender.tab.id, sender.frameId).then(...) block
+    # NOTE: helper names and result property names are Closure-renamed on every
+    # upstream rebuild, so capture them generically instead of hardcoding.
+    idr = r'[a-zA-Z0-9_$]+'
     get_url_pattern = (
-        r'case\s*"getUrl"\s*:\s*([a-zA-Z0-9_$]+)\(\s*([a-zA-Z0-9_$]+)\.tab\.id\s*,\s*\2\.frameId\s*\)\.then\(\s*([a-zA-Z0-9_$]+)\s*=>\s*\{\s*'
-        r'var\s+([a-zA-Z0-9_$]+)\s*=\s*\3\.J\s*,\s*([a-zA-Z0-9_$]+)\s*=\s*\3\.Ia\s*,\s*([a-zA-Z0-9_$]+)\s*=\s*\3\.Ja\s*,\s*([a-zA-Z0-9_$]+)\s*=\s*\3\.parentFrameId\s*;\s*'
-        r'\4\s*\|\|\s*console\.error\("[^"]+",\s*\2\)\s*;\s*'
-        r'var\s+([a-zA-Z0-9_$]+)\s*=\s*([a-zA-Z0-9_$]+)\(\s*([a-zA-Z0-9_$]+)\s*\)\s*;\s*'
-        r'([a-zA-Z0-9_$]+)\(\s*\4\s*,\s*\10\s*\)\.then\(\s*([a-zA-Z0-9_$]+)\s*=>\s*\{\s*'
-        r'var\s+([a-zA-Z0-9_$]+)\s*=\s*([a-zA-Z0-9_$]+)\(\s*\4\s*,\s*\5\s*,\s*\10\s*,\s*\12\s*\)\s*,\s*([a-zA-Z0-9_$]+)\s*=\s*([a-zA-Z0-9_$]+)\(\s*\4\s*,\s*\5\s*,\s*\10\s*,\s*\12\s*\)\s*,\s*([a-zA-Z0-9_$]+)\s*=\s*([a-zA-Z0-9_$]+)\(\s*\10\s*\)\s*;\s*'
-        r'Promise\.all\(\[\s*\13\s*,\s*\15\s*,\s*\8\s*,\s*\17\s*\]\)\.then\(\(\[\s*([a-zA-Z0-9_$]+)\s*,\s*([a-zA-Z0-9_$]+)\s*,\s*([a-zA-Z0-9_$]+)\s*\]\)\s*=>\s*\{\s*'
-        r'([a-zA-Z0-9_$]+)\s*&&\s*([a-zA-Z0-9_$]+)\.postMessage\(\{\s*pdfUrl:\s*\4\s*,\s*topWindowUrlBeforeRedirects:\s*\6\s*\|\|\s*\5\s*,\s*isScholarTopReferrer:\s*\21\s*,\s*isHistoryOnTopWindow:\s*\19\s*,\s*shouldShowSignedInFeatures:\s*\12\s*,\s*topWindowWidth:\s*\20\.width\s*,\s*topWindowHeight:\s*\20\.height\s*,\s*parentFrameId:\s*\7\s*\}\)\s*\}\)\s*\}\)\s*\}\s*,\s*[a-zA-Z0-9_$]+\s*=>\s*\{\s*console\.error\([^)]*\)\s*\}\)'
+        rf'case\s*"getUrl"\s*:\s*(?P<lookup>{idr})\(\s*(?P<sender>{idr})\.tab\.id\s*,\s*(?P=sender)\.frameId\s*\)\.then\(\s*(?P<res>{idr})\s*=>\s*\{{\s*'
+        rf'var\s+(?P<pdf>{idr})\s*=\s*(?P=res)\.(?P<p1>{idr})\s*,\s*(?P<top>{idr})\s*=\s*(?P=res)\.(?P<p2>{idr})\s*,\s*(?P<final>{idr})\s*=\s*(?P=res)\.(?P<p3>{idr})\s*,\s*(?P<parent>{idr})\s*=\s*(?P=res)\.parentFrameId\s*;\s*'
+        rf'(?P=pdf)\s*\|\|\s*console\.error\("[^"]+",\s*(?P=sender)\)\s*;\s*'
+        rf'var\s+(?P<ref>{idr})\s*=\s*(?P<ic>{idr})\(\s*(?P<tabid>{idr})\s*\)\s*;\s*'
+        rf'(?P<ec>{idr})\(\s*(?P=pdf)\s*,\s*(?P=tabid)\s*\)\.then\(\s*(?P<signed>{idr})\s*=>\s*\{{\s*'
+        rf'var\s+(?P<hist>{idr})\s*=\s*(?P<fc>{idr})\(\s*(?P=pdf)\s*,\s*(?P=top)\s*,\s*(?P=tabid)\s*,\s*(?P=signed)\s*\)\s*,\s*(?P<dims>{idr})\s*=\s*(?P<hc>{idr})\(\s*(?P=pdf)\s*,\s*(?P=top)\s*,\s*(?P=tabid)\s*,\s*(?P=signed)\s*\)\s*,\s*(?P<reload>{idr})\s*=\s*(?P<gc>{idr})\(\s*(?P=tabid)\s*\)\s*;\s*'
+        rf'Promise\.all\(\[\s*(?P=hist)\s*,\s*(?P=dims)\s*,\s*(?P=ref)\s*,\s*(?P=reload)\s*\]\)\.then\(\(\[\s*(?P<d1>{idr})\s*,\s*(?P<d2>{idr})\s*,\s*(?P<d3>{idr})\s*\]\)\s*=>\s*\{{\s*'
+        rf'(?P<alive>{idr})\s*&&\s*(?P<port>{idr})\.postMessage\(\{{\s*pdfUrl:\s*(?P=pdf)\s*,\s*topWindowUrlBeforeRedirects:\s*(?P=final)\s*\|\|\s*(?P=top)\s*,\s*isScholarTopReferrer:\s*(?P=d3)\s*,\s*isHistoryOnTopWindow:\s*(?P=d1)\s*,\s*shouldShowSignedInFeatures:\s*(?P=signed)\s*,\s*topWindowWidth:\s*(?P=d2)\.width\s*,\s*topWindowHeight:\s*(?P=d2)\.height\s*,\s*parentFrameId:\s*(?P=parent)\s*\}}\)\s*\}}\)\s*\}}\)\s*\}}\s*,\s*(?P<err>{idr})\s*=>\s*\{{\s*console\.error\([^)]*\)\s*\}}\)'
     )
     match_get_url = re.search(get_url_pattern, content)
     if match_get_url:
-        yc_helper = match_get_url.group(1)
-        sender_var = match_get_url.group(2)
-        res_var = match_get_url.group(3)
-        pdf_url_var = match_get_url.group(4)
-        top_url_var = match_get_url.group(5)
-        final_url_var = match_get_url.group(6)
-        parent_frame_var = match_get_url.group(7)
-        ref_check_res_var = match_get_url.group(8)
-        ic_func = match_get_url.group(9)
-        tab_id_var = match_get_url.group(10)
-        ec_func = match_get_url.group(11)
-        show_signed_var = match_get_url.group(12)
-        history_check_var = match_get_url.group(13)
-        fc_func = match_get_url.group(14)
-        dims_check_var = match_get_url.group(15)
-        hc_func = match_get_url.group(16)
-        reload_check_var = match_get_url.group(17)
-        gc_func = match_get_url.group(18)
-        destruct1 = match_get_url.group(19)
-        destruct2 = match_get_url.group(20)
-        destruct3 = match_get_url.group(21)
-        alive_var = match_get_url.group(22)
-        port_var = match_get_url.group(23)
+        g = match_get_url.groupdict()
+        sender_var = g["sender"]
+        res_var = g["res"]
 
         yc_bypass_replacement = f"""case "getUrl":
           let pdfUrlFromQuery = "";
@@ -842,24 +842,24 @@ def patch_background_js(bg_js_path: Path):
             }}
           }} catch (err) {{}}
 
-          const handleGetUrl = ({pdf_url_var},{top_url_var},{final_url_var},{parent_frame_var})=>{{
-            if(!{pdf_url_var}){{
+          const handleGetUrl = ({g['pdf']},{g['top']},{g['final']},{g['parent']})=>{{
+            if(!{g['pdf']}){{
               console.error("Failed to get URL to load",{sender_var});
               return;
             }}
-            var {ref_check_res_var}={ic_func}({tab_id_var});
-            {ec_func}({pdf_url_var},{tab_id_var}).then({show_signed_var}=>{{
-              var {history_check_var}={fc_func}({pdf_url_var},{top_url_var},{tab_id_var},{show_signed_var}),{dims_check_var}={hc_func}({pdf_url_var},{top_url_var},{tab_id_var},{show_signed_var}),{reload_check_var}={gc_func}({tab_id_var});
-              Promise.all([{history_check_var},{dims_check_var},{ref_check_res_var},{reload_check_var}]).then(([{destruct1},{destruct2},{destruct3}])=>{{
-                {alive_var}&&{port_var}.postMessage({{
-                  pdfUrl:{pdf_url_var},
-                  topWindowUrlBeforeRedirects:{final_url_var}||{top_url_var},
-                  isScholarTopReferrer:{destruct3},
-                  isHistoryOnTopWindow:{destruct1},
-                  shouldShowSignedInFeatures:{show_signed_var},
-                  topWindowWidth:{destruct2}.width,
-                  topWindowHeight:{destruct2}.height,
-                  parentFrameId:{parent_frame_var}
+            var {g['ref']}={g['ic']}({g['tabid']});
+            {g['ec']}({g['pdf']},{g['tabid']}).then({g['signed']}=>{{
+              var {g['hist']}={g['fc']}({g['pdf']},{g['top']},{g['tabid']},{g['signed']}),{g['dims']}={g['hc']}({g['pdf']},{g['top']},{g['tabid']},{g['signed']}),{g['reload']}={g['gc']}({g['tabid']});
+              Promise.all([{g['hist']},{g['dims']},{g['ref']},{g['reload']}]).then(([{g['d1']},{g['d2']},{g['d3']}])=>{{
+                {g['alive']}&&{g['port']}.postMessage({{
+                  pdfUrl:{g['pdf']},
+                  topWindowUrlBeforeRedirects:{g['final']}||{g['top']},
+                  isScholarTopReferrer:{g['d3']},
+                  isHistoryOnTopWindow:{g['d1']},
+                  shouldShowSignedInFeatures:{g['signed']},
+                  topWindowWidth:{g['d2']}.width,
+                  topWindowHeight:{g['d2']}.height,
+                  parentFrameId:{g['parent']}
                 }})
               }})
             }})
@@ -868,10 +868,10 @@ def patch_background_js(bg_js_path: Path):
           if (pdfUrlFromQuery) {{
             handleGetUrl(pdfUrlFromQuery, pdfUrlFromQuery, pdfUrlFromQuery, 0);
           }} else {{
-            {yc_helper}({sender_var}.tab.id,{sender_var}.frameId).then({res_var}=>{{
-              handleGetUrl({res_var}.J,{res_var}.Ia,{res_var}.Ja,{res_var}.parentFrameId);
-            }},{res_var}=>{{
-              console.error("Failed to get URL to load, reason:",{res_var},{sender_var})
+            {g['lookup']}({sender_var}.tab.id,{sender_var}.frameId).then({res_var}=>{{
+              handleGetUrl({res_var}.{g['p1']},{res_var}.{g['p2']},{res_var}.{g['p3']},{res_var}.parentFrameId);
+            }},{g['err']}=>{{
+              console.error("Failed to get URL to load, reason:",{g['err']},{sender_var})
             }});
           }}"""
         content = re.sub(get_url_pattern, yc_bypass_replacement, content, count=1)
